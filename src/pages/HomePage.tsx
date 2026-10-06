@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { PostCard } from '@/components/PostCard';
+import { StoriesRail } from '@/components/Stories';
 import type { PostWithProfile } from '@/types';
 
 export function HomePage() {
@@ -41,48 +42,41 @@ export function HomePage() {
     loadPosts();
   }, [loadPosts]);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-200 border-t-emerald-500" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="py-20 text-center">
-        <p className="text-neutral-500">{error}</p>
-        <button
-          onClick={loadPosts}
-          className="mt-3 rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white"
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-
-  if (posts.length === 0) {
-    return (
-      <div className="py-20 text-center">
-        <p className="text-lg font-semibold text-neutral-900">Your feed is empty</p>
-        <p className="mt-1 text-sm text-neutral-400">
-          Follow people to see their posts here.
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      {posts.map((post) => (
-        <PostCard
-          key={post.id}
-          post={post}
-          onDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
-        />
-      ))}
+    <div>
+      <StoriesRail />
+      {loading ? (
+        <div className="flex justify-center py-16">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-neutral-200 border-t-emerald-500" />
+        </div>
+      ) : error ? (
+        <div className="py-12 text-center">
+          <p className="text-neutral-500">{error}</p>
+          <button
+            onClick={loadPosts}
+            className="mt-3 rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white"
+          >
+            Try again
+          </button>
+        </div>
+      ) : posts.length === 0 ? (
+        <div className="py-12 text-center">
+          <p className="text-lg font-semibold text-neutral-900">Your feed is empty</p>
+          <p className="mt-1 text-sm text-neutral-400">
+            Follow people to see their posts here.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              onDelete={(id) => setPosts((prev) => prev.filter((p) => p.id !== id))}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

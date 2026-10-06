@@ -12,6 +12,7 @@ import { SearchPage } from '@/pages/SearchPage';
 import { ActivityPage } from '@/pages/ActivityPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { AboutPage } from '@/pages/AboutPage';
+import { ChatsPage } from '@/pages/ChatsPage';
 function LogoutRedirect() {
   const { session, loading } = useAuth();
 
@@ -76,6 +77,26 @@ function AppRoutes() {
           <ProtectedRoute>
             <AppLayout>
               <ActivityPage />
+            </AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/chats"
+        element={
+          <ProtectedRoute>
+            <AppLayout>
+              <ChatsPage />
+            </AppLayout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/chats/:conversationId"
+        element={
+          <ProtectedRoute>
+            <AppLayout>
+              <ChatsPage />
             </AppLayout>
           </ProtectedRoute>
         }

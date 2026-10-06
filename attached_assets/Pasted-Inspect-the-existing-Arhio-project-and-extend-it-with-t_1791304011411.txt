@@ -1,0 +1,267 @@
+Inspect the existing Arhio project and extend it with three major features:
+
+1. Phone-number authentication
+2. Private chats with disappearing messages
+3. 24-hour Stories
+
+IMPORTANT:
+- First inspect the existing codebase, database, authentication, user/profile system, routing, and UI.
+- Reuse the existing architecture wherever possible.
+- Do NOT rebuild Arhio from scratch.
+- Do NOT remove or break any existing features.
+- Keep the existing Arhio branding and design language.
+- Build real working functionality, not static mockups.
+- Before making database changes, understand the existing schema and avoid duplicate tables or systems.
+
+# 1. PHONE NUMBER LOGIN
+
+Add phone-number authentication alongside the existing email/password authentication.
+
+Users should be able to:
+
+- Sign up using a phone number.
+- Log in using a phone number.
+- Receive a one-time verification code (OTP).
+- Verify the OTP.
+- Stay logged in across sessions.
+- Log out.
+- Use either email/password OR phone number/OTP to access the same Arhio account.
+
+### Phone authentication requirements
+
+- Use a proper authentication/OTP provider supported by the existing Replit setup.
+- Never store OTPs as plain text.
+- OTPs must expire after a short period.
+- Add rate limiting for OTP requests and verification attempts.
+- Prevent unlimited OTP requests.
+- Show useful error messages for invalid, expired, or incorrect OTPs.
+- Add a "Resend code" option with a cooldown timer.
+- Format and validate international phone numbers correctly.
+- Use secure server-side verification.
+- Never expose authentication secrets or API keys in frontend code.
+
+### Account linking
+
+If an existing Arhio account already has the same verified email or phone number, do not accidentally create a duplicate account.
+
+Where technically supported, allow a verified phone number and email address to belong to the same Arhio account.
+
+Do not break existing email/password accounts.
+
+# 2. PRIVATE CHATS
+
+Add a dedicated **Chats** section to Arhio.
+
+Users should be able to:
+
+- Search for another Arhio user.
+- Start a private 1-to-1 conversation.
+- Send text messages.
+- Receive messages in real time when possible.
+- See timestamps.
+- See unread message counts.
+- See the latest message in the chat list.
+- Open previous conversations.
+- Delete their own messages.
+- Hide/delete a conversation from their own chat list.
+
+## Chat list
+
+Display:
+
+- Profile picture
+- Display name
+- Username
+- Latest message preview
+- Latest message time
+- Unread indicator
+
+Sort conversations by most recent activity.
+
+## Chat screen
+
+Create a clean mobile-first chat interface containing:
+
+- User profile picture
+- Username/display name
+- Message bubbles
+- Timestamps
+- Text input
+- Send button
+- Proper scrolling
+- Loading states
+- Empty states
+- Error handling
+
+## Chat privacy
+
+Only the two participants of a conversation may access its messages.
+
+Enforce this through backend/database authorization, not just frontend checks.
+
+Users must not be able to access another user's private conversation by manipulating URLs, IDs, or API requests.
+
+Prevent duplicate conversations between the same two users.
+
+# 3. DISAPPEARING MESSAGES
+
+Add optional disappearing messages to private conversations.
+
+Allow users to choose:
+
+- Off
+- 24 hours
+- 7 days
+
+When enabled:
+
+- Newly sent messages receive an expiration timestamp.
+- Expired messages stop being displayed.
+- Expired messages should be removed from the database when practical.
+- Clearly indicate inside the conversation when disappearing messages are enabled.
+- Either participant can change the setting.
+- Do not apply the setting retroactively to existing messages unless explicitly designed to do so.
+
+# 4. STORIES
+
+Add an original Arhio **Stories** feature.
+
+Users should be able to:
+
+- Upload an image as a story.
+- Add a short text overlay/caption.
+- Publish the story.
+- View stories from users they follow.
+- View their own story.
+- Delete their own story.
+- See when a story was posted.
+
+## Story expiration
+
+Stories must automatically expire after **24 hours**.
+
+Store an explicit expiration timestamp.
+
+Expired stories must:
+
+- Stop appearing in the Stories section.
+- Stop being accessible through direct requests.
+- Be deleted from the database/storage when practical.
+
+Do not rely only on frontend timers for expiration.
+
+## Story viewer
+
+Create a full-screen story viewer with:
+
+- Profile picture
+- Username
+- Story content
+- Progress indicator
+- Close button
+- Previous/next navigation
+- Automatic progression
+- Pause/resume behavior
+- Smooth transitions
+
+Use an original Arhio design rather than copying Instagram's exact UI.
+
+## Story privacy
+
+Only show stories according to Arhio's existing follow/privacy rules.
+
+Enforce story access on the backend/database as well as the frontend.
+
+# 5. NAVIGATION
+
+Update Arhio's navigation to include:
+
+- Home
+- Search
+- Create
+- Chats
+- Activity
+- Profile
+
+Place Stories prominently at the top of the Home feed.
+
+Make everything responsive on mobile, tablet, and desktop.
+
+# 6. DATABASE
+
+Inspect the existing database first.
+
+Only create new tables/collections if they are actually needed.
+
+Possible data structures include:
+
+- Conversations
+- Conversation participants
+- Messages
+- Story posts
+- Story expiration
+- Story views
+- Phone authentication/account linking data if required by the authentication provider
+
+Use proper indexes, relationships, constraints, and authorization rules.
+
+Do not create a second user/profile system.
+
+# 7. SECURITY
+
+Follow secure practices throughout:
+
+- Never expose API keys or authentication secrets in client-side code.
+- Validate permissions server-side.
+- Sanitize user-generated text.
+- Validate uploaded files.
+- Restrict access to private messages.
+- Restrict access to expired/private stories.
+- Rate-limit OTP requests.
+- Protect against unauthorized database access.
+- Do not trust user IDs supplied directly by the client.
+
+# 8. PERFORMANCE
+
+Keep Arhio efficient:
+
+- Paginate long chat histories.
+- Avoid loading every story at once.
+- Optimize image loading.
+- Avoid unnecessary database requests.
+- Clean up expired content.
+- Keep the mobile experience fast.
+
+# 9. FINAL TESTING
+
+After implementation, test these complete flows.
+
+### Authentication
+User signs up with phone → receives OTP → verifies OTP → account is created → logs out → logs back in with phone + OTP.
+
+Also verify that existing email/password login still works.
+
+### Chats
+User A → searches for User B → starts chat → sends message → User B receives it → User B replies → unread status updates → both can reopen the conversation.
+
+### Disappearing messages
+Enable 24-hour mode → send message → verify expiration timestamp → verify the expired message is no longer accessible.
+
+### Stories
+User A → uploads story → User B can see it → User B opens it → navigation works → story expires after 24 hours → expired story cannot be accessed.
+
+### Existing features
+Verify that all existing Arhio features still work, including:
+
+- Profiles
+- Posts
+- Likes
+- Comments
+- Following
+- Search
+- Activity/notifications
+- Existing authentication
+
+Do not add fake users, fake messages, or fake stories as permanent data.
+
+Before finishing, fix any errors you encounter and make sure the application builds successfully.

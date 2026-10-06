@@ -1,5 +1,5 @@
-import { NavLink } from 'react-router-dom';
-import { Home, Search, PlusSquare, Heart, User as UserIcon } from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Home, Search, PlusSquare, Heart, MessageCircle } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Avatar } from './Avatar';
 
@@ -7,6 +7,7 @@ const navItems = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/search', label: 'Search', icon: Search },
   { to: '/create', label: 'Create', icon: PlusSquare },
+  { to: '/chats', label: 'Chats', icon: MessageCircle },
   { to: '/activity', label: 'Activity', icon: Heart },
   { to: '/profile', label: 'Profile', icon: null },
 ];
@@ -152,11 +153,13 @@ export function SideNav() {
 }
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const wideContent = location.pathname.startsWith('/chats');
   return (
     <div className="min-h-screen bg-white text-neutral-900">
       <SideNav />
       <main className="md:pl-64">
-        <div className="mx-auto max-w-xl px-4 pb-20 pt-6 md:pb-6 md:pt-8">
+        <div className={`mx-auto px-4 pb-20 pt-6 md:pb-6 md:pt-8 ${wideContent ? 'max-w-6xl' : 'max-w-xl'}`}>
           {children}
         </div>
       </main>

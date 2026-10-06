@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Avatar } from '@/components/Avatar';
 import { EditProfileModal } from '@/components/EditProfileModal';
+import { PhoneLinkCard } from '@/components/PhoneLinkCard';
 import { formatCount } from '@/lib/format';
 import type { Profile, Post } from '@/types';
 
@@ -186,6 +187,8 @@ export function ProfilePage() {
           {profile.bio && <p className="mt-1 text-sm text-neutral-600">{profile.bio}</p>}
         </div>
       </div>
+
+      {isOwnProfile && <PhoneLinkCard />}
 
       {/* Posts grid */}
       <div className="mt-8 border-t border-neutral-100 pt-4">
