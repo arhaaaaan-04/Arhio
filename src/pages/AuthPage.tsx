@@ -98,15 +98,30 @@ export function AuthPage() {
 
           if (mode === 'signup' && data.user) {
             const cleanUsername = username.trim().toLowerCase();
-            const { error: profileError } = await supabase
+            const usernameBase = cleanUsername
+              .replace(/[^a-z0-9_.]+/g, '_')
+              .replace(/^_+|_+$/g, '')
+              .slice(0, 16) || 'member';
+            const generatedUsername = `${usernameBase}_${data.user.id.replace(/-/g, '').slice(0, 8)}`;
+            const { data: currentProfile, error: lookupError } = await supabase
               .from('profiles')
-              .update({
-                username: cleanUsername,
-                display_name: displayName.trim() || cleanUsername,
-              })
-              .eq('id', data.user.id);
-            if (profileError) {
-              throw new Error(`Your phone is verified, but your profile could not be saved: ${profileError.message}`);
+              .select('username')
+              .eq('id', data.user.id)
+              .maybeSingle();
+            if (lookupError) throw lookupError;
+            // A phone already registered to an Arhio account must not replace that
+            // account's existing profile merely because the person chose "Sign up".
+            if (currentProfile?.username === generatedUsername) {
+              const { error: profileError } = await supabase
+                .from('profiles')
+                .update({
+                  username: cleanUsername,
+                  display_name: displayName.trim() || cleanUsername,
+                })
+                .eq('id', data.user.id);
+              if (profileError) {
+                throw new Error(`Your phone is verified, but your profile could not be saved: ${profileError.message}`);
+              }
             }
           }
           localStorage.removeItem(`arhio-otp-next:${pendingPhone}`);
@@ -199,6 +214,7 @@ export function AuthPage() {
           <div className="mb-5 flex gap-1 rounded-xl bg-neutral-100 p-1">
             <button
               onClick={() => { setMode('login'); setError(''); }}
+              disabled={method === 'phone' && codeSent}
               className={`flex-1 rounded-lg py-2 text-sm font-medium transition ${
                 mode === 'login' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500'
               }`}
@@ -207,6 +223,7 @@ export function AuthPage() {
             </button>
             <button
               onClick={() => { setMode('signup'); setError(''); }}
+              disabled={method === 'phone' && codeSent}
               className={`flex-1 rounded-lg py-2 text-sm font-medium transition ${
                 mode === 'signup' ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500'
               }`}
@@ -283,6 +300,7 @@ export function AuthPage() {
               <>
                 <input
                   type="email"
+                  autoComplete={mode === 'signup' ? 'email' : 'username'}
                   placeholder="Email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -291,6 +309,7 @@ export function AuthPage() {
                 />
                 <input
                   type="password"
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -352,13 +371,16 @@ export function AuthPage() {
                 <input
                   type="tel"
                   autoComplete="tel"
-                  placeholder="Phone number"
+                  placeholder="Phone number or +country code"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   required
                   className="min-w-0 flex-1 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm outline-none transition focus:border-emerald-400 focus:bg-white"
                 />
               </div>
+            )}
+            {method === 'phone' && !codeSent && (
+              <p className="text-[11px] text-neutral-400">For other countries, enter the number with its +country code.</p>
             )}
 
             {mode === 'login' && method === 'email' && (

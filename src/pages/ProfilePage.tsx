@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, ArrowLeft, Loader2, Grid3x3 } from 'lucide-react';
+import { Camera, ArrowLeft, Loader2, Grid3x3, LogOut } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Avatar } from '@/components/Avatar';
@@ -147,12 +147,23 @@ export function ProfilePage() {
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-xl font-bold text-neutral-900">{profile.username}</h2>
             {isOwnProfile ? (
-              <button
-                onClick={() => setShowEdit(true)}
-                className="rounded-lg border border-neutral-200 px-4 py-1.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
-              >
-                Edit Profile
-              </button>
+              <>
+                <button
+                  onClick={() => setShowEdit(true)}
+                  className="rounded-lg border border-neutral-200 px-4 py-1.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
+                >
+                  Edit Profile
+                </button>
+                <button
+                  onClick={async () => {
+                    await supabase.auth.signOut();
+                    navigate('/auth', { replace: true });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-sm font-medium text-neutral-600 transition hover:bg-neutral-50"
+                >
+                  <LogOut size={15} /> Sign out
+                </button>
+              </>
             ) : (
               <button
                 onClick={toggleFollow}

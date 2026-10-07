@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock3, Loader2, MessageCircle, Plus, Search, Send, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -63,8 +63,18 @@ export function ChatsPage() {
   const [sending, setSending] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
+  const [chatRealtimeConnected, setChatRealtimeConnected] = useState(false);
+  const [listRealtimeConnected, setListRealtimeConnected] = useState(false);
+  const latestMessageId = messages[messages.length - 1]?.id;
+  const nextMessageExpiration = messages.reduce<number | null>((nearest, message) => {
+    if (!message.expires_at) return nearest;
+    const expiration = new Date(message.expires_at).getTime();
+    return nearest === null || expiration < nearest ? expiration : nearest;
+  }, null);
   const messageEndRef = useRef<HTMLDivElement>(null);
-  const listIds = useMemo(() => rows.map((row) => row.conversation.id), [rows]);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const skipNextAutoScroll = useRef(false);
+  const shouldScrollToLatest = useRef(true);
 
   const loadList = useCallback(async () => {
     if (!user) return;
@@ -134,7 +144,7 @@ export function ChatsPage() {
       .map((conversation) => memberMap.get(conversation.id)?.last_read_at)
       .filter((value): value is string => Boolean(value))
       .sort()[0];
-    let unreadMessages: Pick<ChatMessage, 'conversation_id' | 'sender_id'>[] = [];
+    let unreadMessages: Pick<ChatMessage, 'conversation_id' | 'sender_id' | 'created_at'>[] = [];
     if (minReadAt && visible.length) {
       const { data: unreadData, error: unreadError } = await supabase
         .from('messages')
@@ -190,14 +200,26 @@ export function ChatsPage() {
     setSearching(true);
     const timer = window.setTimeout(async () => {
       const safeQuery = search.replace(/[\\%_]/g, '\\$&');
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, username, display_name, bio, avatar_url, created_at')
-        .neq('id', user.id)
-        .ilike('username', `%${safeQuery}%`)
-        .limit(12);
+      const [usernames, displayNames] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, username, display_name, bio, avatar_url, created_at')
+          .neq('id', user.id)
+          .ilike('username', `%${safeQuery}%`)
+          .limit(12),
+        supabase
+          .from('profiles')
+          .select('id, username, display_name, bio, avatar_url, created_at')
+          .neq('id', user.id)
+          .ilike('display_name', `%${safeQuery}%`)
+          .limit(12),
+      ]);
+      const profiles = new Map<string, Profile>();
+      for (const profile of [...(usernames.data ?? []), ...(displayNames.data ?? [])]) {
+        profiles.set(profile.id, profile as Profile);
+      }
       if (!cancelled) {
-        setSearchResults((data ?? []) as Profile[]);
+        setSearchResults([...profiles.values()].slice(0, 12));
         setSearching(false);
       }
     }, 250);
@@ -224,7 +246,15 @@ export function ChatsPage() {
       return;
     }
     const ordered = ((data ?? []) as ChatMessage[]).reverse();
-    setMessages(ordered);
+    if (reset) {
+      setMessages(ordered);
+    } else {
+      setMessages((current) => {
+        const merged = new Map(current.map((message) => [message.id, message]));
+        for (const message of ordered) merged.set(message.id, message);
+        return [...merged.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      });
+    }
     setHasOlder((data?.length ?? 0) === 50);
     setMessagesLoading(false);
   }, []);
@@ -245,6 +275,7 @@ export function ChatsPage() {
       setMessages([]);
       return;
     }
+    shouldScrollToLatest.current = true;
     let cancelled = false;
     setMessagesLoading(true);
     setMessageError('');
@@ -302,13 +333,36 @@ export function ChatsPage() {
           }
         },
       )
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+      .subscribe((status) => setChatRealtimeConnected(status === 'SUBSCRIBED'));
+    return () => {
+      setChatRealtimeConnected(false);
+      void supabase.removeChannel(channel);
+    };
   }, [conversationId, user, markRead, loadList]);
 
   useEffect(() => {
-    messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, conversationId]);
+    if (!conversationId || !user) return;
+    if (chatRealtimeConnected && listRealtimeConnected) return;
+    const refresh = window.setInterval(() => {
+      if (!chatRealtimeConnected) void loadMessages(conversationId, false);
+      if (!listRealtimeConnected) void loadList();
+    }, 20_000);
+    return () => window.clearInterval(refresh);
+  }, [conversationId, user, loadMessages, loadList, chatRealtimeConnected, listRealtimeConnected]);
+
+  useEffect(() => {
+    if (skipNextAutoScroll.current) {
+      skipNextAutoScroll.current = false;
+      return;
+    }
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const nearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 160;
+    if (shouldScrollToLatest.current || nearBottom) {
+      messageEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      shouldScrollToLatest.current = false;
+    }
+  }, [messages.length, latestMessageId, conversationId]);
 
   useEffect(() => {
     if (!user) return;
@@ -317,9 +371,23 @@ export function ChatsPage() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, () => {
         void loadList();
       })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+      .subscribe((status) => setListRealtimeConnected(status === 'SUBSCRIBED'));
+    return () => {
+      setListRealtimeConnected(false);
+      void supabase.removeChannel(channel);
+    };
   }, [user, loadList]);
+
+  useEffect(() => {
+    if (nextMessageExpiration === null) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      setMessages((current) => current.filter(
+        (message) => !message.expires_at || new Date(message.expires_at).getTime() > now,
+      ));
+    }, Math.max(0, nextMessageExpiration - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [nextMessageExpiration]);
 
   async function openChat(profile: Profile | ChatRow['profile']) {
     if (!user) return;
@@ -406,8 +474,9 @@ export function ChatsPage() {
       .lt('created_at', oldest.created_at)
       .order('created_at', { ascending: false })
       .limit(50);
-    if (!error && data) {
+      if (!error && data) {
       const older = (data as ChatMessage[]).reverse();
+      skipNextAutoScroll.current = true;
       setMessages((current) => [...older, ...current]);
       setHasOlder(data.length === 50);
     }
@@ -447,8 +516,6 @@ export function ChatsPage() {
     else setSelectedConversation({ ...selectedConversation, retention_hours: hours });
   }
 
-  const selectedRow = rows.find((row) => row.conversation.id === conversationId);
-
   return (
     <section className="mx-auto flex h-[calc(100dvh-9.5rem)] min-h-[520px] max-w-6xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm md:h-[calc(100dvh-4rem)] md:min-h-[620px]">
       <aside className={`${conversationId ? 'hidden md:flex' : 'flex'} w-full flex-col border-r border-neutral-200 md:w-[340px] md:shrink-0`}>
@@ -462,7 +529,7 @@ export function ChatsPage() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Find someone by username"
+              placeholder="Find by username or name"
               className="w-full rounded-xl bg-neutral-100 py-2.5 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-emerald-200"
             />
           </label>
@@ -521,7 +588,7 @@ export function ChatsPage() {
                   title="Hide this conversation"
                   aria-label={`Hide chat with ${row.profile.username}`}
                   onClick={() => void hideConversation(row.conversation.id)}
-                  className="absolute right-2 top-1/2 hidden -translate-y-1/2 rounded-lg p-2 text-neutral-400 hover:bg-white hover:text-red-500 group-hover:block"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-2 text-neutral-300 hover:bg-white hover:text-red-500 md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Trash2 size={15} />
                 </button>
@@ -576,7 +643,7 @@ export function ChatsPage() {
                 New messages disappear after {selectedConversation.retention_hours === 24 ? '24 hours' : '7 days'}.
               </div>
             )}
-            <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
+            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-3 py-4 sm:px-6">
               {hasOlder && (
                 <div className="mb-4 text-center">
                   <button onClick={() => void loadOlderMessages()} disabled={olderLoading} className="text-xs font-medium text-emerald-700 disabled:opacity-50">
@@ -602,12 +669,8 @@ export function ChatsPage() {
                           <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${own ? 'text-emerald-100' : 'text-neutral-400'}`}>
                             <time dateTime={message.created_at}>{dateTime(message.created_at)}</time>
                             {message.expires_at && <span title={`Expires ${new Date(message.expires_at).toLocaleString()}`}>· disappears</span>}
+                            {own && <button onClick={() => void deleteMessage(message.id)} title="Delete your message" aria-label="Delete your message" className="rounded p-0.5 text-emerald-100 hover:bg-emerald-500 hover:text-white"><Trash2 size={12} /></button>}
                           </div>
-                          {own && (
-                            <button onClick={() => void deleteMessage(message.id)} title="Delete your message" aria-label="Delete your message" className="absolute -left-8 top-1/2 hidden -translate-y-1/2 rounded-full p-1.5 text-neutral-400 hover:text-red-500 group-hover:block">
-                              <Trash2 size={14} />
-                            </button>
-                          )}
                         </div>
                       </div>
                     );

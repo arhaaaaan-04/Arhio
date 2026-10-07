@@ -71,8 +71,6 @@ CREATE INDEX IF NOT EXISTS idx_messages_conversation_created
   ON public.messages (conversation_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_expiration
   ON public.messages (expires_at) WHERE expires_at IS NOT NULL;
-CREATE INDEX IF NOT EXISTS idx_stories_expiration_user
-  ON public.stories (expires_at, user_id, created_at DESC);
 
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conversation_members ENABLE ROW LEVEL SECURITY;
@@ -234,6 +232,9 @@ CREATE TABLE IF NOT EXISTS public.stories (
   CHECK (expires_at <= created_at + interval '24 hours')
 );
 
+CREATE INDEX IF NOT EXISTS idx_stories_expiration_user
+  ON public.stories (expires_at, user_id, created_at DESC);
+
 ALTER TABLE public.stories ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "stories_followed_active_select" ON public.stories;
@@ -336,7 +337,11 @@ BEGIN
       SELECT 1 FROM pg_publication_tables
       WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'messages'
     ) THEN
-      ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
+      BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.messages;
+      EXCEPTION
+        WHEN insufficient_privilege THEN NULL;
+      END;
     END IF;
   END IF;
 END;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Pause, Play, Plus, X, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -99,6 +99,22 @@ export function StoriesRail() {
     [groups],
   );
   const myGroupIndex = groups.findIndex((group) => group.profile.id === user?.id);
+  const nextStoryExpiration = groups.reduce<number | null>((nearest, group) => {
+    for (const story of group.stories) {
+      const expiration = new Date(story.expires_at).getTime();
+      if (nearest === null || expiration < nearest) nearest = expiration;
+    }
+    return nearest;
+  }, null);
+
+  useEffect(() => {
+    if (nextStoryExpiration === null) return;
+    const timer = window.setTimeout(
+      () => void loadStories(),
+      Math.max(0, nextStoryExpiration - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [nextStoryExpiration, loadStories]);
 
   async function viewGroup(groupIndex: number) {
     const selected = groups[groupIndex];
@@ -118,21 +134,25 @@ export function StoriesRail() {
         </div>
         {error && <p className="mb-2 text-xs text-red-600">{error}</p>}
         <div className="flex gap-4 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => myGroupIndex >= 0 ? void viewGroup(myGroupIndex) : setShowComposer(true)}
-            className="flex w-[66px] shrink-0 flex-col items-center gap-1.5"
-          >
-            <span className="relative rounded-full p-[3px] ring-2 ring-emerald-500">
+          <div className="relative flex w-[66px] shrink-0 flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => myGroupIndex >= 0 ? void viewGroup(myGroupIndex) : setShowComposer(true)}
+              aria-label={myGroupIndex >= 0 ? 'View your stories' : 'Create a story'}
+              className="rounded-full p-[3px] ring-2 ring-emerald-500"
+            >
               <Avatar src={profile?.avatar_url} alt={profile?.username ?? 'Your profile'} size={54} />
-              {myGroupIndex < 0 && (
-                <span className="absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-white bg-emerald-600 p-0.5 text-white">
-                  <Plus size={14} />
-                </span>
-              )}
-            </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowComposer(true)}
+              aria-label="Add a story"
+              className="absolute right-0 top-9 rounded-full border-2 border-white bg-emerald-600 p-1 text-white shadow-sm hover:bg-emerald-700"
+            >
+              <Plus size={13} />
+            </button>
             <span className="w-full truncate text-[11px] font-medium text-neutral-700">Your story</span>
-          </button>
+          </div>
           {!loading && groups.filter((group) => group.profile.id !== user?.id).map((group) => {
             const index = groups.indexOf(group);
             return (
@@ -214,10 +234,12 @@ function StoryComposer({
   function chooseFile(selected: File | undefined) {
     if (!selected) return;
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(selected.type)) {
+      setFile(null);
       setError('Choose a JPG, PNG, or WebP image.');
       return;
     }
     if (selected.size > 10 * 1024 * 1024) {
+      setFile(null);
       setError('Choose an image smaller than 10 MB.');
       return;
     }
@@ -316,13 +338,16 @@ function StoryViewer({
   onDeleted: () => void;
 }) {
   const [index, setIndex] = useState(startIndex);
-  const [progress, setProgress] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
   const [paused, setPaused] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
   const [imageError, setImageError] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [actionError, setActionError] = useState('');
-  const current = items[index];
+  const elapsedBeforeRun = useRef(0);
+  const runStartedAt = useRef(0);
+  const isAdvancing = useRef(false);
+  const current = items[index] ?? items[0];
   const groupStart = items.findIndex((item, itemIndex) =>
     item.profile.id === current.profile.id && (itemIndex === 0 || items[itemIndex - 1].profile.id !== current.profile.id),
   );
@@ -337,7 +362,7 @@ function StoryViewer({
     let cancelled = false;
     setImageUrl('');
     setImageError('');
-    void supabase.storage.from('stories').createSignedUrl(current.story.image_path, 300).then(({ data, error }) => {
+    void supabase.storage.from('stories').createSignedUrl(current.story.image_path, 60).then(({ data, error }) => {
       if (cancelled) return;
       if (error || !data?.signedUrl) setImageError('This story is no longer available.');
       else setImageUrl(data.signedUrl);
@@ -346,19 +371,37 @@ function StoryViewer({
   }, [current.story.id, current.story.image_path]);
 
   useEffect(() => {
-    setProgress(0);
+    const timer = window.setTimeout(
+      () => setIndex(-1),
+      Math.max(0, new Date(current.story.expires_at).getTime() - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [current.story.id, current.story.expires_at]);
+
+  useEffect(() => {
+    elapsedBeforeRun.current = 0;
+    isAdvancing.current = false;
+    setElapsed(0);
+  }, [index]);
+
+  useEffect(() => {
     if (paused) return;
+    runStartedAt.current = Date.now();
     const timer = window.setInterval(() => {
-      setProgress((value) => {
-        const next = Math.min(100, value + (100 / storyDuration) * 100);
-        if (next >= 100) {
-          window.setTimeout(() => setIndex((old) => old >= items.length - 1 ? -1 : old + 1), 0);
-          return 0;
-        }
-        return next;
-      });
+      const nextElapsed = elapsedBeforeRun.current + Date.now() - runStartedAt.current;
+      setElapsed(nextElapsed);
+      if (nextElapsed >= storyDuration && !isAdvancing.current) {
+        isAdvancing.current = true;
+        setIndex((old) => old >= items.length - 1 ? -1 : old + 1);
+      }
     }, 100);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      elapsedBeforeRun.current = Math.min(
+        storyDuration,
+        elapsedBeforeRun.current + Date.now() - runStartedAt.current,
+      );
+    };
   }, [index, paused, items.length]);
 
   useEffect(() => {
@@ -366,10 +409,12 @@ function StoryViewer({
   }, [index, onClose]);
 
   function go(direction: number) {
-    setProgress(0);
+    elapsedBeforeRun.current = 0;
+    isAdvancing.current = false;
+    setElapsed(0);
     setIndex((value) => {
       const next = value + direction;
-      if (next < 0) return 0;
+      if (next < 0) return -1;
       if (next >= items.length) return -1;
       return next;
     });
@@ -418,7 +463,7 @@ function StoryViewer({
         <div className="z-10 px-3 pt-3">
           <div className="mb-3 flex gap-1">
             {Array.from({ length: groupSize }).map((_, barIndex) => {
-              const barValue = barIndex < storyIndex ? 100 : barIndex === storyIndex ? progress : 0;
+              const barValue = barIndex < storyIndex ? 100 : barIndex === storyIndex ? Math.min(100, elapsed / storyDuration * 100) : 0;
               return <span key={barIndex} className="h-0.5 flex-1 overflow-hidden rounded-full bg-white/35">
                 <span className="block h-full bg-white transition-[width] duration-100" style={{ width: `${barValue}%` }} />
               </span>;
@@ -441,7 +486,7 @@ function StoryViewer({
           onPointerUp={() => setPaused(false)}
           onPointerCancel={() => setPaused(false)}
         >
-          {imageUrl ? <img src={imageUrl} alt={current.story.caption || `Story by ${current.profile.username}`} className="absolute inset-0 h-full w-full object-contain" /> : imageError ? (
+          {imageUrl ? <img key={current.story.id} src={imageUrl} alt={current.story.caption || `Story by ${current.profile.username}`} className="absolute inset-0 h-full w-full animate-[story-enter_260ms_ease-out] object-contain" /> : imageError ? (
             <p className="px-8 text-center text-sm text-white/70">{imageError}</p>
           ) : <Loader2 size={26} className="animate-spin text-white/50" />}
           <button aria-label="Previous story" onClick={() => go(-1)} className="absolute left-0 top-0 flex h-full w-[28%] items-center justify-start pl-3 text-white/70 hover:text-white">
