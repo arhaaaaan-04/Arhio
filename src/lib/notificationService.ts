@@ -31,7 +31,7 @@ export function showArhioNotification(title: string, body: string) {
 }
 
 export function subscribeToArhioNotifications(userId: string) {
-  return supabase
+  const channel = supabase
     .channel(`arhio-notifications-${userId}`)
     .on(
       'postgres_changes',
@@ -47,4 +47,5 @@ export function subscribeToArhioNotifications(userId: string) {
       },
     )
     .subscribe();
+  return channel;
 }
