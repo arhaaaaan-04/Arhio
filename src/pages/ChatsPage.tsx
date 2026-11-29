@@ -25,7 +25,7 @@ type ChatRow = {
   profile: Pick<Profile, 'id' | 'username' | 'display_name' | 'avatar_url'> | null;
   latest: ChatMessage | null; unread: number;
 };
-type Reaction = { message_id: string; user_id: string; reaction: string };
+type Reaction = { id?: string; message_id: string; user_id: string; reaction: string };
 type MediaPreview = { path: string; url: string };
 const reactionChoices = ['👍','❤️','😂','😮','😢','🔥'];
 
@@ -94,7 +94,26 @@ export function ChatsPage() {
     const memberMap=new Map((members.data??[]).map(m=>[m.conversation_id,m])); const profileMap=new Map((profiles.data??[]).map(p=>[p.id,p as ChatRow['profile']]));
     const latestMap=new Map<string,ChatMessage>(); for(const m of (latest.data??[]) as ChatMessage[])if(!latestMap.has(m.conversation_id))latestMap.set(m.conversation_id,m);
     const unread=new Map<string,number>(); for(const m of (latest.data??[]) as ChatMessage[]){const member=memberMap.get(m.conversation_id);if(m.sender_id!==user.id&&member?.last_read_at&&m.created_at>member.last_read_at)unread.set(m.conversation_id,(unread.get(m.conversation_id)??0)+1);}
-    setRows(all.flatMap(c=>{if(c.is_group)return[{conversation:c,profile:null,latest:latestMap.get(c.id)??null,unread:unread.get(c.id)??0}];const oid=c.user_one===user.id?c.user_two:c.user_one;const profile=profileMap.get(oid);return profile?[{conversation:c,profile,latest:latestMap.get(c.id)??null,unread:unread.get(c.id)??0}]:[]}).filter(r=>!memberMap.get(r.conversation.id)?.hidden_at).sort((a,b)=>(b.latest?.created_at??b.conversation.updated_at).localeCompare(a.latest?.created_at??a.conversation.updated_at)));
+    const nextRows: ChatRow[] = [];
+    for (const c of all) {
+      const latestMessage = latestMap.get(c.id) ?? null;
+      const unreadCount = unread.get(c.id) ?? 0;
+      if (c.is_group) {
+        nextRows.push({ conversation: c, profile: null, latest: latestMessage, unread: unreadCount });
+        continue;
+      }
+      const oid = c.user_one === user.id ? c.user_two : c.user_one;
+      const profile = profileMap.get(oid);
+      if (profile) {
+        nextRows.push({ conversation: c, profile, latest: latestMessage, unread: unreadCount });
+      }
+    }
+    nextRows.sort((a, b) =>
+      (b.latest?.created_at ?? b.conversation.updated_at).localeCompare(
+        a.latest?.created_at ?? a.conversation.updated_at
+      )
+    );
+    setRows(nextRows.filter(r => !memberMap.get(r.conversation.id)?.hidden_at));
     setLoadingList(false);
   },[user]);
 
@@ -110,9 +129,9 @@ export function ChatsPage() {
   },[query,user]);
 
   const loadExtras=useCallback(async(id:string)=>{
-    const [r,p]=await Promise.all([supabase.from('message_reactions').select('message_id,user_id,reaction').in('message_id',messages.map(m=>m.id)),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
+    const [r,p]=await Promise.all([supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',messages.map(m=>m.id)),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
     if(!r.error)setReactions((r.data??[]) as Reaction[]); if(!p.error)setPinned(new Set((p.data??[]).map(x=>x.message_id)));
-  },[messages,id]);
+  },[messages]);
 
   const loadMessages=useCallback(async(id:string,reset=true)=>{
     if(reset){setMessagesLoading(true);setMessageError('');}
