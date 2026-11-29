@@ -79,7 +79,7 @@ AS $$
       AND gm.user_id = auth.uid()
       AND auth.uid() IS NOT NULL
   );
-$;
+$$;
 REVOKE ALL ON FUNCTION private.is_arhio_group_member(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.is_arhio_group_member(uuid) TO authenticated;
 
