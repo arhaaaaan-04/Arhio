@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Bell, BellOff, EyeOff, Lock, ShieldCheck, ChevronRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import type { ReactNode } from 'react';
 
 const PIN_HASH_KEY = 'arhio.appLock.pinHash';
 const LOCK_ENABLED_KEY = 'arhio.appLock.enabled';
@@ -22,7 +23,7 @@ export async function isPinValid(pin: string) {
   return !!stored && (await hashPin(pin)) === stored;
 }
 
-export function AppLockGate({ children }: { children: React.ReactNode }) {
+export function AppLockGate({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
