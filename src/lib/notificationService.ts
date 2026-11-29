@@ -39,9 +39,7 @@ export async function syncPushSubscription(userId: string) {
 
   const json = subscription.toJSON();
   const keys = json.keys;
-  if (!json.endpoint || !keys?.p256dh || !keys?.auth) {
-    throw new Error('Arhio could not create a push subscription.');
-  }
+  if (!json.endpoint || !keys?.p256dh || !keys?.auth) throw new Error('Arhio could not create a push subscription.');
 
   const { error } = await supabase.from('push_subscriptions').upsert({
     user_id: userId,
