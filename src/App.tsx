@@ -17,6 +17,7 @@ import { ChatsPage } from '@/pages/ChatsPage';
 import { SettingsPage, AppLockGate } from '@/pages/SettingsPage';
 import { ContactPage } from '@/pages/ContactPage';
 import { subscribeToArhioNotifications } from '@/lib/notificationService';
+import { supabase } from '@/lib/supabase';
 
 function LogoutRedirect() {
   const { session, loading } = useAuth();
@@ -43,16 +44,11 @@ function NotificationListener() {
     if (!user || localStorage.getItem('arhio.notifications.enabled') === 'false') return;
     const channel = subscribeToArhioNotifications(user.id);
     return () => {
-      void channel.then((c) => supabaseCleanup(c));
+      void supabase.removeChannel(channel);
     };
   }, [user]);
 
   return null;
-}
-
-function supabaseCleanup(channelPromise: any) {
-  // The subscription is cleaned up by the notification service when available.
-  // Kept intentionally small so this listener never blocks app startup.
 }
 
 function AppRoutes() {
