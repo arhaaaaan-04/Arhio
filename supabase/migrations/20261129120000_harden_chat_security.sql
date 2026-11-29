@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS public.conversation_pins (
 );
 ALTER TABLE public.conversation_pins ENABLE ROW LEVEL SECURITY;
 
+GRANT SELECT, INSERT, DELETE ON public.group_members TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.message_reactions TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.conversation_pins TO authenticated;
+
 -- SECURITY DEFINER membership predicate avoids recursive RLS policy evaluation.
 CREATE OR REPLACE FUNCTION public.is_arhio_group_member(p_conversation_id uuid)
 RETURNS boolean
