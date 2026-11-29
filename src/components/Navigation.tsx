@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { Home, Search, PlusSquare, Heart, MessageCircle } from 'lucide-react';
+import { Home, Search, PlusSquare, Heart, MessageCircle, Settings } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Avatar } from './Avatar';
 
@@ -148,6 +148,10 @@ export function SideNav() {
           );
         })}
       </nav>
+      <NavLink to="/settings" className="flex items-center gap-4 rounded-xl px-3 py-3 text-neutral-700 transition hover:bg-neutral-50">
+        <Settings size={24} />
+        <span>Settings</span>
+      </NavLink>
     </aside>
   );
 }
