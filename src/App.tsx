@@ -16,7 +16,7 @@ import { AboutPage } from '@/pages/AboutPage';
 import { ChatsPage } from '@/pages/ChatsPage';
 import { SettingsPage, AppLockGate } from '@/pages/SettingsPage';
 import { ContactPage } from '@/pages/ContactPage';
-import { subscribeToArhioNotifications } from '@/lib/notificationService';
+import { subscribeToArhioNotifications, syncPushSubscription } from '@/lib/notificationService';
 import { supabase } from '@/lib/supabase';
 
 function LogoutRedirect() {
@@ -42,6 +42,9 @@ function NotificationListener() {
 
   useEffect(() => {
     if (!user || localStorage.getItem('arhio.notifications.enabled') === 'false') return;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      syncPushSubscription(user.id).catch((error) => console.error('Arhio push setup failed:', error));
+    }
     const channel = subscribeToArhioNotifications(user.id);
     return () => {
       void supabase.removeChannel(channel);
