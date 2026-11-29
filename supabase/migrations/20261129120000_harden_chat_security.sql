@@ -7,8 +7,25 @@ ALTER TABLE public.conversations
   ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL;
 
 ALTER TABLE public.messages
+  ALTER COLUMN body DROP NOT NULL;
+
+ALTER TABLE public.messages
+  ADD COLUMN IF NOT EXISTS message_type text NOT NULL DEFAULT 'text',
+  ADD COLUMN IF NOT EXISTS media_path text,
+  ADD COLUMN IF NOT EXISTS media_name text,
+  ADD COLUMN IF NOT EXISTS media_mime_type text,
+  ADD COLUMN IF NOT EXISTS media_size_bytes bigint,
+  ADD COLUMN IF NOT EXISTS media_duration_ms integer,
   ADD COLUMN IF NOT EXISTS reply_to_message_id uuid REFERENCES public.messages(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+
+ALTER TABLE public.messages DROP CONSTRAINT IF EXISTS messages_content_check;
+ALTER TABLE public.messages ADD CONSTRAINT messages_content_check CHECK (
+  (message_type = 'text' AND length(trim(coalesce(body, ''))) BETWEEN 1 AND 4000 AND media_path IS NULL)
+  OR (message_type <> 'text' AND media_path IS NOT NULL AND coalesce(length(trim(body)), 0) <= 4000)
+);
+CREATE INDEX IF NOT EXISTS idx_messages_type ON public.messages(conversation_id, message_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON public.messages(reply_to_message_id);
 
 CREATE TABLE IF NOT EXISTS public.group_members (
   conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
@@ -45,7 +62,11 @@ GRANT SELECT, INSERT, DELETE ON public.message_reactions TO authenticated;
 GRANT SELECT, INSERT, DELETE ON public.conversation_pins TO authenticated;
 
 -- SECURITY DEFINER membership predicate avoids recursive RLS policy evaluation.
-CREATE OR REPLACE FUNCTION public.is_arhio_group_member(p_conversation_id uuid)
+-- Keep it outside the exposed public schema and require an authenticated caller.
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO authenticated;
+CREATE OR REPLACE FUNCTION private.is_arhio_group_member(p_conversation_id uuid)
 RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -56,10 +77,11 @@ AS $$
     SELECT 1 FROM public.group_members gm
     WHERE gm.conversation_id = p_conversation_id
       AND gm.user_id = auth.uid()
+      AND auth.uid() IS NOT NULL
   );
-$$;
-REVOKE ALL ON FUNCTION public.is_arhio_group_member(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.is_arhio_group_member(uuid) TO authenticated;
+$;
+REVOKE ALL ON FUNCTION private.is_arhio_group_member(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.is_arhio_group_member(uuid) TO authenticated;
 
 -- A user may see their own membership; group creators may see all members.
 DROP POLICY IF EXISTS group_members_participant_select ON public.group_members;
@@ -68,6 +90,7 @@ CREATE POLICY group_members_participant_select ON public.group_members
   FOR SELECT TO authenticated
   USING (
     user_id = auth.uid()
+    OR private.is_arhio_group_member(conversation_id)
     OR EXISTS (
       SELECT 1 FROM public.conversations c
       WHERE c.id = group_members.conversation_id
@@ -104,14 +127,33 @@ CREATE POLICY group_members_creator_or_self_delete ON public.group_members
     )
   );
 
+DROP POLICY IF EXISTS "Users can add conversation members" ON public.conversation_members;
+CREATE POLICY conversation_members_participant_insert ON public.conversation_members
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.conversations c
+      WHERE c.id = conversation_members.conversation_id
+        AND (
+          (c.is_group = true AND c.created_by = auth.uid())
+          OR (c.is_group = false AND auth.uid() IN (c.user_one, c.user_two))
+        )
+    )
+  );
+
 -- Group members can read the group conversation row without recursive RLS.
 DROP POLICY IF EXISTS conversations_group_member_select ON public.conversations;
 CREATE POLICY conversations_group_member_select ON public.conversations
   FOR SELECT TO authenticated
   USING (
     is_group = true
-    AND (created_by = auth.uid() OR public.is_arhio_group_member(id))
+    AND (created_by = auth.uid() OR private.is_arhio_group_member(id))
   );
+
+DROP POLICY IF EXISTS "Users can update messages" ON public.messages;
+DROP POLICY IF EXISTS "Users can delete messages" ON public.messages;
+CREATE POLICY messages_sender_delete_only ON public.messages
+  FOR DELETE TO authenticated USING (sender_id = auth.uid());
 
 -- Group-aware message access. Existing direct-chat policies are retained.
 DROP POLICY IF EXISTS message_group_select ON public.messages;
@@ -122,7 +164,7 @@ CREATE POLICY message_group_select ON public.messages
       SELECT 1 FROM public.conversations c
       WHERE c.id = messages.conversation_id
         AND c.is_group = true
-        AND public.is_arhio_group_member(c.id)
+        AND private.is_arhio_group_member(c.id)
     )
   );
 
@@ -135,7 +177,7 @@ CREATE POLICY message_group_insert ON public.messages
       SELECT 1 FROM public.conversations c
       WHERE c.id = messages.conversation_id
         AND c.is_group = true
-        AND public.is_arhio_group_member(c.id)
+        AND private.is_arhio_group_member(c.id)
     )
   );
 
@@ -147,7 +189,7 @@ CREATE POLICY message_group_update ON public.messages
     AND EXISTS (
       SELECT 1 FROM public.conversations c
       WHERE c.id = messages.conversation_id
-        AND (NOT c.is_group OR public.is_arhio_group_member(c.id))
+        AND (NOT c.is_group OR private.is_arhio_group_member(c.id))
     )
   )
   WITH CHECK (sender_id = auth.uid());
@@ -164,7 +206,7 @@ CREATE POLICY message_reactions_participant_select ON public.message_reactions
       WHERE m.id = message_reactions.message_id
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
     )
   );
@@ -181,7 +223,7 @@ CREATE POLICY message_reactions_own_insert ON public.message_reactions
       WHERE m.id = message_reactions.message_id
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
     )
   );
@@ -203,7 +245,7 @@ CREATE POLICY conversation_pins_participant_select ON public.conversation_pins
       WHERE c.id = conversation_pins.conversation_id
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
     )
   );
@@ -219,7 +261,7 @@ CREATE POLICY conversation_pins_participant_insert ON public.conversation_pins
       WHERE c.id = conversation_pins.conversation_id
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
     )
   );
@@ -234,7 +276,7 @@ CREATE POLICY conversation_pins_participant_delete ON public.conversation_pins
       WHERE c.id = conversation_pins.conversation_id
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
     )
   );
@@ -253,7 +295,7 @@ CREATE POLICY chat_media_participant_read ON storage.objects
       WHERE m.media_path = storage.objects.name
         AND (
           (NOT c.is_group AND auth.uid() IN (c.user_one, c.user_two))
-          OR (c.is_group AND public.is_arhio_group_member(c.id))
+          OR (c.is_group AND private.is_arhio_group_member(c.id))
         )
         AND (m.expires_at IS NULL OR m.expires_at > now())
     )
