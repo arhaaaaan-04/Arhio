@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Camera, ArrowLeft, Loader2, Grid3x3, LogOut } from 'lucide-react';
+import { Camera, ArrowLeft, Loader2, Grid3x3, LogOut, Settings } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Avatar } from '@/components/Avatar';
@@ -153,6 +153,12 @@ export function ProfilePage() {
                   className="rounded-lg border border-neutral-200 px-4 py-1.5 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
                 >
                   Edit Profile
+                </button>
+                <button
+                  onClick={() => navigate('/settings')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-sm font-medium text-neutral-600 transition hover:bg-neutral-50"
+                >
+                  <Settings size={15} /> Settings
                 </button>
                 <button
                   onClick={async () => {
