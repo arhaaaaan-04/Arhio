@@ -70,7 +70,7 @@ export function ChatsPage() {
 
   const mediaInputRef=useRef<HTMLInputElement>(null); const messageEndRef=useRef<HTMLDivElement>(null); const messagesContainerRef=useRef<HTMLDivElement>(null);
   const recorderRef=useRef<MediaRecorder|null>(null); const recorderStreamRef=useRef<MediaStream|null>(null); const audioChunksRef=useRef<Blob[]>([]);
-  const skipNextAutoScroll=useRef(false); const shouldScrollToLatest=useRef(true); const typingTimer=useRef<number|undefined>(undefined);
+  const skipNextAutoScroll=useRef(false); const shouldScrollToLatest=useRef(true); const typingTimer=useRef<number|undefined>(undefined); const messagesRef=useRef<ChatMessage[]>([]); messagesRef.current=messages;
 
   const loadList=useCallback(async()=>{
     if(!user)return; setListError('');
@@ -129,9 +129,10 @@ export function ChatsPage() {
   },[query,user]);
 
   const loadExtras=useCallback(async(id:string)=>{
-    const [r,p]=await Promise.all([supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',messages.map(m=>m.id)),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
+    const ids=messagesRef.current.map(m=>m.id);
+    const [r,p]=await Promise.all([ids.length?supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',ids):Promise.resolve({data:[],error:null}),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
     if(!r.error)setReactions((r.data??[]) as Reaction[]); if(!p.error)setPinned(new Set((p.data??[]).map(x=>x.message_id)));
-  },[messages]);
+  },[]);
 
   const loadMessages=useCallback(async(id:string,reset=true)=>{
     if(reset){setMessagesLoading(true);setMessageError('');}
