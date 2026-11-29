@@ -1,0 +1,10 @@
+{
+  "name": "Arhio",
+  "short_name": "Arhio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#111111",
+  "description": "Arhio social media app",
+  "icons": []
+}
