@@ -135,6 +135,7 @@ CREATE POLICY message_group_insert ON public.messages
     )
   );
 
+DROP POLICY IF EXISTS message_group_update ON public.messages;
 CREATE POLICY message_group_update ON public.messages
   FOR UPDATE TO authenticated
   USING (
