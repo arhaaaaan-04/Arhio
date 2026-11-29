@@ -142,7 +142,7 @@ export function ChatsPage() {
     channel.on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:`conversation_id=eq.${conversationId}`},payload=>{
       if(payload.eventType==='DELETE'){const id=(payload.old as Partial<ChatMessage>).id;if(id)setMessages(c=>c.filter(m=>m.id!==id));}
       else{const incoming=payload.new as ChatMessage;setMessages(c=>{const exists=c.some(m=>m.id===incoming.id);return exists?c.map(m=>m.id===incoming.id?incoming:m):[...c,incoming].slice(-50)});void markRead(conversationId);void loadList();}
-    }).on('presence',{event:'sync'},()=>{const state=channel.presenceState();setOnline(Object.keys(state).some(k=>state[k].some((p:any)=>p.user_id!==user.id));)})
+    }).on('presence',{event:'sync'},()=>{const state=channel.presenceState();setOnline(Object.keys(state).some(k=>state[k].some((p:any)=>p.user_id!==user.id)));})
     .on('presence',{event:'join'},()=>setOnline(true)).on('presence',{event:'leave'},()=>setOnline(false))
     .on('broadcast',{event:'typing'},({payload})=>{if(payload.user_id!==user.id){setTyping(Boolean(payload.typing));window.setTimeout(()=>setTyping(false),2500);}})
     .subscribe(async status=>{setChatRealtimeConnected(status==='SUBSCRIBED');if(status==='SUBSCRIBED')await channel.track({user_id:user.id,online_at:new Date().toISOString()});});
