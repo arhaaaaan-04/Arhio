@@ -8,6 +8,60 @@ ALTER TABLE public.messages
 CREATE INDEX IF NOT EXISTS idx_messages_reply_to
   ON public.messages (reply_to_message_id);
 
+CREATE TABLE IF NOT EXISTS public.group_members (
+  conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'member' CHECK (role IN ('owner','admin','member')),
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (conversation_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_members_user
+  ON public.group_members(user_id, conversation_id);
+
+ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "group_members_participant_select" ON public.group_members;
+CREATE POLICY "group_members_participant_select"
+ON public.group_members FOR SELECT TO authenticated
+USING (
+  user_id = auth.uid()
+  OR EXISTS (
+    SELECT 1 FROM public.conversations c
+    WHERE c.id = group_members.conversation_id AND c.created_by = auth.uid()
+  )
+);
+
+DROP POLICY IF EXISTS "group_members_owner_insert" ON public.group_members;
+CREATE POLICY "group_members_owner_insert"
+ON public.group_members FOR INSERT TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.conversations c
+    WHERE c.id = group_members.conversation_id
+      AND c.is_group = true
+      AND c.created_by = auth.uid()
+  )
+);
+
+DROP POLICY IF EXISTS "group_members_self_insert" ON public.group_members;
+CREATE POLICY "group_members_self_insert"
+ON public.group_members FOR INSERT TO authenticated
+WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "group_members_owner_delete" ON public.group_members;
+CREATE POLICY "group_members_owner_delete"
+ON public.group_members FOR DELETE TO authenticated
+USING (
+  user_id = auth.uid()
+  OR EXISTS (
+    SELECT 1 FROM public.group_members own
+    WHERE own.conversation_id = group_members.conversation_id
+      AND own.user_id = auth.uid()
+      AND own.role IN ('owner','admin')
+  )
+);
+
 CREATE TABLE IF NOT EXISTS public.message_reactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   message_id uuid NOT NULL REFERENCES public.messages(id) ON DELETE CASCADE,
