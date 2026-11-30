@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "Arhio",
+  "short_name": "Arhio",
+  "description": "Chat, connect and share with your people on Arhio.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#111827",
+  "categories": ["social", "communication"],
+  "icons": [
+    {
+      "src": "/icons/arhio.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/arhio.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
