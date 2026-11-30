@@ -40,6 +40,14 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   document.body.innerHTML = '<main style="padding:24px;font-family:system-ui">Arhio startup error: root element was not found.</main>';
 } else {
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch((error) => {
+        console.error('Arhio service worker registration failed:', error);
+      });
+    });
+  }
+
   createRoot(rootElement).render(
     <StrictMode>
       <AppErrorBoundary>
