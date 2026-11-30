@@ -65,12 +65,12 @@ export function ChatsPage() {
   const [chatRealtimeConnected,setChatRealtimeConnected]=useState(false); const [listRealtimeConnected,setListRealtimeConnected]=useState(false);
   const [replyingTo,setReplyingTo]=useState<ChatMessage|null>(null); const [editingId,setEditingId]=useState<string|null>(null);
   const [reactions,setReactions]=useState<Reaction[]>([]); const [pinned,setPinned]=useState<Set<string>>(new Set());
-  const [online,setOnline]=useState(false); const [typing,setTyping]=useState(false);
+  const [online,setOnline]=useState(false); const [typing,setTyping]=useState(false); const chatChannelRef=useRef<ReturnType<typeof supabase.channel>|null>(null);
   const [groupModal,setGroupModal]=useState(false); const [groupName,setGroupName]=useState(''); const [groupMembers,setGroupMembers]=useState<Profile[]>([]); const [creatingGroup,setCreatingGroup]=useState(false);
 
   const mediaInputRef=useRef<HTMLInputElement>(null); const messageEndRef=useRef<HTMLDivElement>(null); const messagesContainerRef=useRef<HTMLDivElement>(null);
   const recorderRef=useRef<MediaRecorder|null>(null); const recorderStreamRef=useRef<MediaStream|null>(null); const audioChunksRef=useRef<Blob[]>([]);
-  const skipNextAutoScroll=useRef(false); const shouldScrollToLatest=useRef(true); const typingTimer=useRef<number|undefined>(undefined);
+  const skipNextAutoScroll=useRef(false); const shouldScrollToLatest=useRef(true); const typingTimer=useRef<number|undefined>(undefined); const messagesRef=useRef<ChatMessage[]>([]); messagesRef.current=messages;
 
   const loadList=useCallback(async()=>{
     if(!user)return; setListError('');
@@ -129,9 +129,10 @@ export function ChatsPage() {
   },[query,user]);
 
   const loadExtras=useCallback(async(id:string)=>{
-    const [r,p]=await Promise.all([supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',messages.map(m=>m.id)),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
+    const ids=messagesRef.current.map(m=>m.id);
+    const [r,p]=await Promise.all([ids.length?supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',ids):Promise.resolve({data:[],error:null}),supabase.from('conversation_pins').select('message_id').eq('conversation_id',id)]);
     if(!r.error)setReactions((r.data??[]) as Reaction[]); if(!p.error)setPinned(new Set((p.data??[]).map(x=>x.message_id)));
-  },[messages]);
+  },[]);
 
   const loadMessages=useCallback(async(id:string,reset=true)=>{
     if(reset){setMessagesLoading(true);setMessageError('');}
@@ -157,16 +158,18 @@ export function ChatsPage() {
 
   useEffect(()=>{
     if(!conversationId||!user)return;
-    const channel=supabase.channel(`arhio-chat-${conversationId}`);
+    const channel=supabase.channel(`arhio-chat-${conversationId}`); chatChannelRef.current=channel;
     channel.on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:`conversation_id=eq.${conversationId}`},payload=>{
       if(payload.eventType==='DELETE'){const id=(payload.old as Partial<ChatMessage>).id;if(id)setMessages(c=>c.filter(m=>m.id!==id));}
       else{const incoming=payload.new as ChatMessage;setMessages(c=>{const exists=c.some(m=>m.id===incoming.id);return exists?c.map(m=>m.id===incoming.id?incoming:m):[...c,incoming].slice(-50)});void markRead(conversationId);void loadList();}
     }).on('presence',{event:'sync'},()=>{const state=channel.presenceState();setOnline(Object.keys(state).some(k=>state[k].some((p:any)=>p.user_id!==user.id)));})
     .on('presence',{event:'join'},()=>setOnline(true)).on('presence',{event:'leave'},()=>setOnline(false))
+    .on('postgres_changes',{event:'*',schema:'public',table:'message_reactions'},()=>{void loadExtras(conversationId);})
+    .on('postgres_changes',{event:'*',schema:'public',table:'conversation_pins',filter:`conversation_id=eq.${conversationId}`},()=>{void loadExtras(conversationId);})
     .on('broadcast',{event:'typing'},({payload})=>{if(payload.user_id!==user.id){setTyping(Boolean(payload.typing));window.setTimeout(()=>setTyping(false),2500);}})
     .subscribe(async status=>{setChatRealtimeConnected(status==='SUBSCRIBED');if(status==='SUBSCRIBED')await channel.track({user_id:user.id,online_at:new Date().toISOString()});});
-    return()=>{setChatRealtimeConnected(false);void supabase.removeChannel(channel);};
-  },[conversationId,user,markRead,loadList]);
+    return()=>{chatChannelRef.current=null;setChatRealtimeConnected(false);void supabase.removeChannel(channel);};
+  },[conversationId,user,markRead,loadList,loadExtras]);
 
   useEffect(()=>{if(!user)return;const channel=supabase.channel(`arhio-chat-list-${user.id}`).on('postgres_changes',{event:'*',schema:'public',table:'messages'},()=>void loadList()).subscribe(status=>setListRealtimeConnected(status==='SUBSCRIBED'));return()=>{setListRealtimeConnected(false);void supabase.removeChannel(channel);};},[user,loadList]);
   useEffect(()=>{if(!conversationId||(!chatRealtimeConnected&&!listRealtimeConnected))return;const timer=window.setInterval(()=>{if(!chatRealtimeConnected)void loadMessages(conversationId,false);if(!listRealtimeConnected)void loadList();},20000);return()=>window.clearInterval(timer);},[conversationId,chatRealtimeConnected,listRealtimeConnected,loadMessages,loadList]);
@@ -188,10 +191,11 @@ export function ChatsPage() {
     const first=groupMembers[0].id;const [u1,u2]=[user.id,first].sort();
     const {data,error}=await supabase.from('conversations').insert({user_one:u1,user_two:u2,is_group:true,group_name:groupName.trim().slice(0,60),created_by:user.id}).select('*').single();
     if(error){setMessageError(error.message);setCreatingGroup(false);return;}
-    const members=[user.id,...groupMembers.map(p=>p.id)];const unique=[...new Set(members)];
-    const {error:gmError}=await supabase.from('group_members').insert(unique.map(id=>({conversation_id:data.id,user_id:id,role:id===user.id?'owner':'member'})));
-    await supabase.from('conversation_members').insert(unique.map(id=>({conversation_id:data.id,user_id:id})));
-    if(gmError){await supabase.from('conversations').delete().eq('id',data.id);setMessageError(gmError.message);setCreatingGroup(false);return;}
+    const members=[...new Set([user.id,...groupMembers.map(p=>p.id)])];
+    const {error:gmError}=await supabase.from('group_members').insert(members.map(id=>({conversation_id:data.id,user_id:id,role:id===user.id?'owner':'member'})));
+    if(gmError){await supabase.from('conversations').delete().eq('id',data.id);setMessageError(`Could not add group members: ${gmError.message}`);setCreatingGroup(false);return;}
+    const {error:cmError}=await supabase.from('conversation_members').insert(members.map(id=>({conversation_id:data.id,user_id:id})));
+    if(cmError){await supabase.from('group_members').delete().eq('conversation_id',data.id);await supabase.from('conversations').delete().eq('id',data.id);setMessageError(`Could not finish group setup: ${cmError.message}`);setCreatingGroup(false);return;}
     setGroupModal(false);setGroupName('');setGroupMembers([]);setCreatingGroup(false);await loadList();navigate(`/chats/${data.id}`);
   }
 
@@ -213,11 +217,11 @@ export function ChatsPage() {
 
   async function loadOlderMessages(){if(!selectedConversation||!messages.length||olderLoading)return;setOlderLoading(true);const oldest=messages[0];const {data,error}=await supabase.from('messages').select('id,conversation_id,sender_id,body,message_type,media_path,media_name,media_mime_type,media_size_bytes,media_duration_ms,created_at,expires_at,reply_to_message_id,edited_at').eq('conversation_id',selectedConversation.id).lt('created_at',oldest.created_at).order('created_at',{ascending:false}).limit(50);if(!error&&data){skipNextAutoScroll.current=true;setMessages(c=>[...(data as ChatMessage[]).reverse(),...c]);setHasOlder(data.length===50);}setOlderLoading(false);}
   async function deleteMessage(id:string){const m=messages.find(x=>x.id===id);const {error}=await supabase.from('messages').delete().eq('id',id).eq('sender_id',user?.id);if(error){setMessageError(error.message);return;}if(m?.media_path)await supabase.storage.from('chat-media').remove([m.media_path]);setMessages(c=>c.filter(x=>x.id!==id));void loadList();}
-  async function toggleReaction(messageId:string,reaction:string){if(!user)return;const mine=reactions.find(r=>r.message_id===messageId&&r.user_id===user.id&&r.reaction===reaction);if(mine){await supabase.from('message_reactions').delete().eq('id',(mine as any).id);}else{await supabase.from('message_reactions').insert({message_id:messageId,user_id:user.id,reaction});}const {data}=await supabase.from('message_reactions').select('message_id,user_id,reaction').in('message_id',messages.map(m=>m.id));setReactions((data??[]) as Reaction[]);}
-  async function togglePin(messageId:string){if(!selectedConversation||!user)return;const isPinned=pinned.has(messageId);if(isPinned)await supabase.from('conversation_pins').delete().eq('conversation_id',selectedConversation.id).eq('message_id',messageId);else await supabase.from('conversation_pins').insert({conversation_id:selectedConversation.id,message_id:messageId,pinned_by:user.id});setPinned(c=>{const n=new Set(c);isPinned?n.delete(messageId):n.add(messageId);return n;});}
+  async function toggleReaction(messageId:string,reaction:string){if(!user)return;const mine=reactions.find(r=>r.message_id===messageId&&r.user_id===user.id&&r.reaction===reaction);const result=mine?await supabase.from('message_reactions').delete().eq('id',mine.id):await supabase.from('message_reactions').insert({message_id:messageId,user_id:user.id,reaction});if(result.error){setMessageError(`Reaction failed: ${result.error.message}`);return;}const {data,error}=await supabase.from('message_reactions').select('id,message_id,user_id,reaction').in('message_id',messages.map(m=>m.id));if(error){setMessageError(error.message);return;}setReactions((data??[]) as Reaction[]);}
+  async function togglePin(messageId:string){if(!selectedConversation||!user)return;const isPinned=pinned.has(messageId);const result=isPinned?await supabase.from('conversation_pins').delete().eq('conversation_id',selectedConversation.id).eq('message_id',messageId):await supabase.from('conversation_pins').insert({conversation_id:selectedConversation.id,message_id:messageId,pinned_by:user.id});if(result.error){setMessageError(`Pin update failed: ${result.error.message}`);return;}await loadExtras(selectedConversation.id);}
   function beginEdit(m:ChatMessage){setEditingId(m.id);setReplyingTo(null);setDraft(m.body||'');}
   function beginReply(m:ChatMessage){setReplyingTo(m);setEditingId(null);}
-  function emitTyping(value:boolean){if(!conversationId||!user)return;void supabase.channel(`arhio-chat-${conversationId}`).send({type:'broadcast',event:'typing',payload:{user_id:user.id,typing:value}});}
+  function emitTyping(value:boolean){if(!conversationId||!user||!chatChannelRef.current)return;void chatChannelRef.current.send({type:'broadcast',event:'typing',payload:{user_id:user.id,typing:value}});}
   useEffect(()=>{if(!draft||editingId)return;emitTyping(true);window.clearTimeout(typingTimer.current);typingTimer.current=window.setTimeout(()=>emitTyping(false),900);return()=>window.clearTimeout(typingTimer.current);},[draft,editingId,conversationId]);
 
   const pinnedMessages=useMemo(()=>messages.filter(m=>pinned.has(m.id)),[messages,pinned]);
